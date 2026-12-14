@@ -1,0 +1,6 @@
+{
+  "name": "Makazi — Rental Management System",
+  "description": "Centralized multi-property rental management system with joint tenancy billing, M-Pesa & manual payment reconciliation, refundable deposit ledger, maintenance workflows, and public listings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

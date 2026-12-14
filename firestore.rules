@@ -1,0 +1,842 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection probe document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // =========================================================================
+    // Global Primitives & RBAC Helpers
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() && request.auth.token.email == 'fredrickodumbe717@gmail.com';
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDocData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        userDocExists() &&
+        userDocData().role == 'admin' &&
+        userDocData().status == 'active'
+      );
+    }
+
+    function isManager() {
+      return isSignedIn() &&
+        userDocExists() &&
+        userDocData().role == 'manager' &&
+        userDocData().status == 'active';
+    }
+
+    function isManagerOfProperty(propertyId) {
+      return isManager() &&
+        userDocData().assignedPropertyIds is list &&
+        propertyId in userDocData().assignedPropertyIds;
+    }
+
+    function isStaffForProperty(propertyId) {
+      return isAdmin() || isManagerOfProperty(propertyId);
+    }
+
+    // =========================================================================
+    // Validation Blueprints
+    // =========================================================================
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'phone', 'role', 'status', 'assignedPropertyIds', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'role', 'status', 'assignedPropertyIds', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() <= 32 &&
+        data.role in ['admin', 'manager', 'tenant', 'maintenance'] &&
+        data.status in ['active', 'suspended'] &&
+        data.assignedPropertyIds is list && data.assignedPropertyIds.size() <= 50 &&
+        (data.assignedPropertyIds.size() == 0 || data.assignedPropertyIds[0] is string) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll(['id', 'defaultRentDueDay', 'depositMonths', 'reminderDaysBefore', 'reminderDaysAfter', 'overpaymentPolicy', 'requireAdminDepositApproval', 'unitCategories', 'retentionMonths', 'privacyContactEmail', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'defaultRentDueDay', 'depositMonths', 'reminderDaysBefore', 'reminderDaysAfter', 'overpaymentPolicy', 'requireAdminDepositApproval', 'unitCategories', 'retentionMonths', 'privacyContactEmail', 'updatedBy', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.defaultRentDueDay is number && data.defaultRentDueDay >= 1 && data.defaultRentDueDay <= 28 &&
+        data.depositMonths is number && data.depositMonths >= 0 && data.depositMonths <= 6 &&
+        data.reminderDaysBefore is number && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 30 &&
+        data.reminderDaysAfter is list && data.reminderDaysAfter.size() <= 10 &&
+        (data.reminderDaysAfter.size() == 0 || data.reminderDaysAfter[0] is number) &&
+        data.overpaymentPolicy in ['retain_advance_credit', 'manual_refund'] &&
+        data.requireAdminDepositApproval is bool &&
+        data.unitCategories is list && data.unitCategories.size() >= 1 && data.unitCategories.size() <= 20 &&
+        data.unitCategories[0] is string &&
+        data.retentionMonths is number && data.retentionMonths >= 12 && data.retentionMonths <= 240 &&
+        data.privacyContactEmail is string && data.privacyContactEmail.size() >= 3 && data.privacyContactEmail.size() <= 160 &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProperty(data) {
+      return data.keys().hasAll(['id', 'name', 'propertyCode', 'location', 'address', 'description', 'contactPhone', 'contactEmail', 'imageUrl', 'status', 'isPublished', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'propertyCode', 'location', 'address', 'description', 'contactPhone', 'contactEmail', 'imageUrl', 'documentUrl', 'status', 'isPublished', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.propertyCode is string && data.propertyCode.size() >= 1 && data.propertyCode.size() <= 32 &&
+        data.location is string && data.location.size() >= 1 && data.location.size() <= 160 &&
+        data.address is string && data.address.size() <= 240 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.contactPhone is string && data.contactPhone.size() <= 32 &&
+        data.contactEmail is string && data.contactEmail.size() <= 160 &&
+        data.imageUrl is string && data.imageUrl.size() <= 500 &&
+        (!('documentUrl' in data) || (data.documentUrl is string && data.documentUrl.size() <= 500)) &&
+        data.status in ['active', 'inactive'] &&
+        data.isPublished is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBuilding(data) {
+      return data.keys().hasAll(['id', 'propertyId', 'name', 'buildingCode', 'floors', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'propertyId', 'name', 'buildingCode', 'floors', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.propertyId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.buildingCode is string && data.buildingCode.size() >= 1 && data.buildingCode.size() <= 32 &&
+        data.floors is number && data.floors >= 1 && data.floors <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUnit(data) {
+      return data.keys().hasAll(['id', 'propertyId', 'propertyName', 'propertyLocation', 'buildingId', 'buildingName', 'unitCode', 'title', 'category', 'defaultRent', 'depositPolicyMonths', 'description', 'imageUrl', 'occupancyStatus', 'isPublished', 'activeTenancyId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'propertyId', 'propertyName', 'propertyLocation', 'buildingId', 'buildingName', 'unitCode', 'title', 'category', 'defaultRent', 'depositPolicyMonths', 'description', 'imageUrl', 'occupancyStatus', 'isPublished', 'activeTenancyId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.propertyId) &&
+        data.propertyName is string && data.propertyName.size() >= 1 && data.propertyName.size() <= 140 &&
+        data.propertyLocation is string && data.propertyLocation.size() >= 1 && data.propertyLocation.size() <= 160 &&
+        data.buildingId is string && data.buildingId.size() <= 128 &&
+        data.buildingName is string && data.buildingName.size() <= 120 &&
+        data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 32 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 64 &&
+        data.defaultRent is number && data.defaultRent > 0 &&
+        data.depositPolicyMonths is number && data.depositPolicyMonths >= 0 && data.depositPolicyMonths <= 6 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.imageUrl is string && data.imageUrl.size() <= 500 &&
+        data.occupancyStatus in ['vacant', 'occupied', 'reserved', 'maintenance'] &&
+        data.isPublished is bool &&
+        data.activeTenancyId is string && data.activeTenancyId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPropertyManagerAssignment(data) {
+      return data.keys().hasAll(['id', 'propertyId', 'propertyName', 'userId', 'managerName', 'managerEmail', 'status', 'assignedBy', 'assignedAt', 'endedAt']) &&
+        data.keys().hasOnly(['id', 'propertyId', 'propertyName', 'userId', 'managerName', 'managerEmail', 'status', 'assignedBy', 'assignedAt', 'endedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.propertyId) &&
+        data.propertyName is string && data.propertyName.size() >= 1 && data.propertyName.size() <= 140 &&
+        isValidId(data.userId) &&
+        data.managerName is string && data.managerName.size() >= 1 && data.managerName.size() <= 120 &&
+        data.managerEmail is string && data.managerEmail.size() >= 3 && data.managerEmail.size() <= 160 &&
+        data.status in ['active', 'ended'] &&
+        isValidId(data.assignedBy) &&
+        data.assignedAt is timestamp &&
+        data.endedAt is string && data.endedAt.size() <= 64;
+    }
+
+    function isValidTenant(data) {
+      return data.keys().hasAll(['id', 'userId', 'propertyId', 'fullName', 'email', 'phone', 'identificationRef', 'emergencyContact', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'propertyId', 'fullName', 'email', 'phone', 'identificationRef', 'emergencyContact', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.userId is string && data.userId.size() <= 128 &&
+        isValidId(data.propertyId) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.email is string && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 32 &&
+        data.identificationRef is string && data.identificationRef.size() >= 1 && data.identificationRef.size() <= 64 &&
+        data.emergencyContact is string && data.emergencyContact.size() <= 160 &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTenancy(data) {
+      return data.keys().hasAll(['id', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'buildingName', 'startDate', 'endDate', 'agreedRent', 'rentDueDay', 'depositAmount', 'balanceModel', 'status', 'tenantIds', 'linkedUserIds', 'tenantNames', 'termsNotes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'buildingName', 'startDate', 'endDate', 'agreedRent', 'rentDueDay', 'depositAmount', 'balanceModel', 'status', 'tenantIds', 'linkedUserIds', 'tenantNames', 'termsNotes', 'agreementDocUrl', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.propertyId) &&
+        data.propertyName is string && data.propertyName.size() >= 1 && data.propertyName.size() <= 140 &&
+        isValidId(data.unitId) &&
+        data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 32 &&
+        data.buildingName is string && data.buildingName.size() <= 120 &&
+        data.startDate is string && data.startDate.size() >= 8 && data.startDate.size() <= 32 &&
+        data.endDate is string && data.endDate.size() <= 32 &&
+        data.agreedRent is number && data.agreedRent > 0 &&
+        data.rentDueDay is number && data.rentDueDay >= 1 && data.rentDueDay <= 28 &&
+        data.depositAmount is number && data.depositAmount >= 0 &&
+        data.balanceModel == 'JOINT' &&
+        data.status in ['pending', 'active', 'ended', 'terminated'] &&
+        data.tenantIds is list && data.tenantIds.size() >= 1 && data.tenantIds.size() <= 10 &&
+        data.tenantIds[0] is string &&
+        data.linkedUserIds is list && data.linkedUserIds.size() <= 10 &&
+        (data.linkedUserIds.size() == 0 || data.linkedUserIds[0] is string) &&
+        data.tenantNames is list && data.tenantNames.size() >= 1 && data.tenantNames.size() <= 10 &&
+        data.tenantNames[0] is string &&
+        data.termsNotes is string && data.termsNotes.size() <= 2000 &&
+        (!('agreementDocUrl' in data) || (data.agreementDocUrl is string && data.agreementDocUrl.size() <= 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRentCharge(data) {
+      return data.keys().hasAll(['id', 'tenancyId', 'propertyId', 'unitId', 'period', 'dueDate', 'amount', 'allocatedAmount', 'balance', 'status', 'linkedUserIds', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenancyId', 'propertyId', 'unitId', 'period', 'dueDate', 'amount', 'allocatedAmount', 'balance', 'status', 'linkedUserIds', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenancyId) &&
+        isValidId(data.propertyId) &&
+        isValidId(data.unitId) &&
+        data.period is string && data.period.size() == 7 && data.period.matches('^\\d{4}-\\d{2}$') &&
+        data.dueDate is string && data.dueDate.size() >= 8 && data.dueDate.size() <= 32 &&
+        data.amount is number && data.amount >= 0 &&
+        data.allocatedAmount is number && data.allocatedAmount >= 0 &&
+        data.balance is number && data.balance >= 0 &&
+        data.status in ['unpaid', 'partial', 'paid', 'waived'] &&
+        data.linkedUserIds is list && data.linkedUserIds.size() <= 10 &&
+        (data.linkedUserIds.size() == 0 || data.linkedUserIds[0] is string) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['id', 'tenancyId', 'propertyId', 'unitId', 'paidByName', 'amount', 'allocatedAmount', 'unallocatedAmount', 'method', 'status', 'reference', 'checkoutRequestId', 'mpesaReceiptNumber', 'phoneNumber', 'receiptNumber', 'recordedBy', 'recordedByName', 'reversalReason', 'linkedUserIds', 'receivedAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenancyId', 'propertyId', 'unitId', 'paidByName', 'amount', 'allocatedAmount', 'unallocatedAmount', 'method', 'status', 'reference', 'checkoutRequestId', 'mpesaReceiptNumber', 'phoneNumber', 'receiptNumber', 'recordedBy', 'recordedByName', 'reversalReason', 'linkedUserIds', 'receivedAt', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenancyId) &&
+        isValidId(data.propertyId) &&
+        isValidId(data.unitId) &&
+        data.paidByName is string && data.paidByName.size() >= 1 && data.paidByName.size() <= 120 &&
+        data.amount is number && data.amount > 0 &&
+        data.allocatedAmount is number && data.allocatedAmount >= 0 &&
+        data.unallocatedAmount is number && data.unallocatedAmount >= 0 &&
+        data.allocatedAmount + data.unallocatedAmount <= data.amount &&
+        data.method in ['mpesa', 'cash', 'bank', 'reversal'] &&
+        data.status in ['pending', 'confirmed', 'failed', 'cancelled', 'reversed'] &&
+        data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 120 &&
+        data.checkoutRequestId is string && data.checkoutRequestId.size() <= 120 &&
+        data.mpesaReceiptNumber is string && data.mpesaReceiptNumber.size() <= 64 &&
+        data.phoneNumber is string && data.phoneNumber.size() <= 32 &&
+        data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 64 &&
+        isValidId(data.recordedBy) &&
+        data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 120 &&
+        data.reversalReason is string && data.reversalReason.size() <= 500 &&
+        data.linkedUserIds is list && data.linkedUserIds.size() <= 10 &&
+        (data.linkedUserIds.size() == 0 || data.linkedUserIds[0] is string) &&
+        data.receivedAt is string && data.receivedAt.size() >= 8 && data.receivedAt.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentAllocation(data) {
+      return data.keys().hasAll(['id', 'paymentId', 'rentChargeId', 'tenancyId', 'propertyId', 'allocatedAmount', 'linkedUserIds', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'paymentId', 'rentChargeId', 'tenancyId', 'propertyId', 'allocatedAmount', 'linkedUserIds', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.paymentId) &&
+        isValidId(data.rentChargeId) &&
+        isValidId(data.tenancyId) &&
+        isValidId(data.propertyId) &&
+        data.allocatedAmount is number && data.allocatedAmount > 0 &&
+        data.linkedUserIds is list && data.linkedUserIds.size() <= 10 &&
+        (data.linkedUserIds.size() == 0 || data.linkedUserIds[0] is string) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDeposit(data) {
+      return data.keys().hasAll(['id', 'tenancyId', 'propertyId', 'unitId', 'requiredAmount', 'receivedAmount', 'deductedAmount', 'refundedAmount', 'refundableBalance', 'status', 'linkedUserIds', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenancyId', 'propertyId', 'unitId', 'requiredAmount', 'receivedAmount', 'deductedAmount', 'refundedAmount', 'refundableBalance', 'status', 'linkedUserIds', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.tenancyId) &&
+        isValidId(data.propertyId) &&
+        isValidId(data.unitId) &&
+        data.requiredAmount is number && data.requiredAmount >= 0 &&
+        data.receivedAmount is number && data.receivedAmount >= 0 &&
+        data.deductedAmount is number && data.deductedAmount >= 0 &&
+        data.refundedAmount is number && data.refundedAmount >= 0 &&
+        data.refundableBalance is number && data.refundableBalance >= 0 &&
+        data.status in ['pending', 'held', 'partially_refunded', 'refunded'] &&
+        data.linkedUserIds is list && data.linkedUserIds.size() <= 10 &&
+        (data.linkedUserIds.size() == 0 || data.linkedUserIds[0] is string) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDepositTransaction(data) {
+      return data.keys().hasAll(['id', 'depositId', 'tenancyId', 'propertyId', 'type', 'amount', 'reason', 'method', 'reference', 'actorId', 'actorName', 'linkedUserIds', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'depositId', 'tenancyId', 'propertyId', 'type', 'amount', 'reason', 'method', 'reference', 'actorId', 'actorName', 'approvalStatus', 'approvedBy', 'linkedUserIds', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.depositId) &&
+        isValidId(data.tenancyId) &&
+        isValidId(data.propertyId) &&
+        data.type in ['receipt', 'deduction', 'refund', 'adjustment'] &&
+        data.amount is number && data.amount > 0 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 500 &&
+        data.method in ['mpesa', 'bank', 'cash', 'internal'] &&
+        data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 120 &&
+        isValidId(data.actorId) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        (!('approvalStatus' in data) || data.approvalStatus in ['approved', 'pending_approval', 'rejected']) &&
+        (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 120)) &&
+        data.linkedUserIds is list && data.linkedUserIds.size() <= 10 &&
+        (data.linkedUserIds.size() == 0 || data.linkedUserIds[0] is string) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMaintenanceRequest(data) {
+      return data.keys().hasAll(['id', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'tenancyId', 'submittedByUid', 'submittedByName', 'title', 'description', 'priority', 'status', 'assignedToUid', 'assignedToName', 'resolutionNotes', 'linkedUserIds', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'tenancyId', 'submittedByUid', 'submittedByName', 'title', 'description', 'priority', 'status', 'assignedToUid', 'assignedToName', 'resolutionNotes', 'evidenceUrl', 'linkedUserIds', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.propertyId) &&
+        data.propertyName is string && data.propertyName.size() >= 1 && data.propertyName.size() <= 140 &&
+        isValidId(data.unitId) &&
+        data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 32 &&
+        data.tenancyId is string && data.tenancyId.size() <= 128 &&
+        isValidId(data.submittedByUid) &&
+        data.submittedByName is string && data.submittedByName.size() >= 1 && data.submittedByName.size() <= 120 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 2000 &&
+        data.priority in ['low', 'medium', 'high', 'urgent'] &&
+        data.status in ['submitted', 'assigned', 'in_progress', 'resolved', 'closed'] &&
+        data.assignedToUid is string && data.assignedToUid.size() <= 128 &&
+        data.assignedToName is string && data.assignedToName.size() <= 120 &&
+        data.resolutionNotes is string && data.resolutionNotes.size() <= 1000 &&
+        (!('evidenceUrl' in data) || (data.evidenceUrl is string && data.evidenceUrl.size() <= 500)) &&
+        data.linkedUserIds is list && data.linkedUserIds.size() <= 10 &&
+        (data.linkedUserIds.size() == 0 || data.linkedUserIds[0] is string) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEnquiry(data) {
+      return data.keys().hasAll(['id', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'visitorName', 'visitorContact', 'message', 'status', 'responseNote', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'propertyId', 'propertyName', 'unitId', 'unitCode', 'visitorName', 'visitorContact', 'message', 'status', 'responseNote', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.propertyId) &&
+        data.propertyName is string && data.propertyName.size() >= 1 && data.propertyName.size() <= 140 &&
+        isValidId(data.unitId) &&
+        data.unitCode is string && data.unitCode.size() >= 1 && data.unitCode.size() <= 32 &&
+        data.visitorName is string && data.visitorName.size() >= 1 && data.visitorName.size() <= 120 &&
+        data.visitorContact is string && data.visitorContact.size() >= 3 && data.visitorContact.size() <= 160 &&
+        data.message is string && data.message.size() >= 3 && data.message.size() <= 1500 &&
+        data.status in ['new', 'contacted', 'scheduled', 'closed'] &&
+        data.responseNote is string && data.responseNote.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientUid', 'recipientName', 'propertyId', 'tenancyId', 'channel', 'type', 'title', 'message', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'recipientUid', 'recipientName', 'propertyId', 'tenancyId', 'channel', 'type', 'title', 'message', 'status', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.recipientUid) &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 120 &&
+        data.propertyId is string && data.propertyId.size() <= 128 &&
+        data.tenancyId is string && data.tenancyId.size() <= 128 &&
+        data.channel in ['in_app', 'sms', 'email'] &&
+        data.type in ['rent_upcoming', 'rent_due', 'rent_overdue', 'payment_confirmed', 'maintenance_update'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+        data.status in ['queued', 'sent', 'read', 'failed'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'propertyId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'propertyId', 'summary', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        data.actorRole is string && data.actorRole.size() >= 1 && data.actorRole.size() <= 32 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 64 &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.propertyId is string && data.propertyId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().role == 'tenant' &&
+            incoming().status == 'active' &&
+            incoming().assignedPropertyIds.size() == 0
+          )
+        );
+      allow update: if isSignedIn() && isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().assignedPropertyIds == existing().assignedPropertyIds &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /system_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(settingId) &&
+        isValidSystemSettings(incoming()) &&
+        incoming().id == settingId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(settingId) &&
+        isValidSystemSettings(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /properties/{propertyId} {
+      allow get: if isValidId(propertyId) && (
+        (existing().isPublished == true && existing().status == 'active') ||
+        isStaffForProperty(propertyId)
+      );
+      allow list: if (resource.data.isPublished == true && resource.data.status == 'active') ||
+        isAdmin() ||
+        isManagerOfProperty(resource.data.id);
+      allow create: if isAdmin() && isValidId(propertyId) &&
+        isValidProperty(incoming()) &&
+        incoming().id == propertyId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isStaffForProperty(propertyId) && isValidId(propertyId) &&
+        isValidProperty(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(propertyId);
+    }
+
+    match /buildings/{buildingId} {
+      allow get: if isValidId(buildingId);
+      allow list: if isSignedIn();
+      allow create: if isValidId(buildingId) &&
+        isValidBuilding(incoming()) &&
+        incoming().id == buildingId &&
+        incoming().createdAt == request.time &&
+        isStaffForProperty(incoming().propertyId);
+      allow update: if isValidId(buildingId) &&
+        isValidBuilding(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().propertyId == existing().propertyId &&
+        incoming().createdAt == existing().createdAt &&
+        isStaffForProperty(existing().propertyId);
+      allow delete: if isValidId(buildingId) && isStaffForProperty(existing().propertyId);
+    }
+
+    match /units/{unitId} {
+      allow get: if isValidId(unitId) && (
+        (existing().isPublished == true && existing().occupancyStatus == 'vacant') ||
+        isStaffForProperty(existing().propertyId) ||
+        isSignedIn()
+      );
+      allow list: if (resource.data.isPublished == true && resource.data.occupancyStatus == 'vacant') ||
+        isAdmin() ||
+        isManagerOfProperty(resource.data.propertyId);
+      allow create: if isValidId(unitId) &&
+        isValidUnit(incoming()) &&
+        incoming().id == unitId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaffForProperty(incoming().propertyId) &&
+        exists(/databases/$(database)/documents/properties/$(incoming().propertyId));
+      allow update: if isValidId(unitId) &&
+        isValidUnit(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().propertyId == existing().propertyId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isStaffForProperty(existing().propertyId);
+      allow delete: if isValidId(unitId) && isAdmin();
+    }
+
+    match /property_managers/{assignmentId} {
+      allow get: if isSignedIn() && isValidId(assignmentId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() && isValidId(assignmentId) &&
+        isValidPropertyManagerAssignment(incoming()) &&
+        incoming().id == assignmentId &&
+        incoming().assignedAt == request.time;
+      allow update: if isAdmin() && isValidId(assignmentId) &&
+        isValidPropertyManagerAssignment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().assignedAt == existing().assignedAt;
+      allow delete: if isAdmin() && isValidId(assignmentId);
+    }
+
+    match /tenants/{tenantId} {
+      allow get: if isSignedIn() && isValidId(tenantId) && (
+        isStaffForProperty(existing().propertyId) ||
+        existing().userId == request.auth.uid
+      );
+      allow list: if isAdmin() ||
+        isManagerOfProperty(resource.data.propertyId) ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(tenantId) &&
+        isValidTenant(incoming()) &&
+        incoming().id == tenantId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaffForProperty(incoming().propertyId);
+      allow update: if isSignedIn() && isValidId(tenantId) &&
+        isValidTenant(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().propertyId == existing().propertyId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isStaffForProperty(existing().propertyId) ||
+          (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'emergencyContact', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(tenantId);
+    }
+
+    match /tenancies/{tenancyId} {
+      allow get: if isSignedIn() && isValidId(tenancyId) && (
+        isStaffForProperty(existing().propertyId) ||
+        request.auth.uid in existing().linkedUserIds
+      );
+      allow list: if isAdmin() ||
+        isManagerOfProperty(resource.data.propertyId) ||
+        (isSignedIn() && request.auth.uid in resource.data.linkedUserIds);
+      allow create: if isSignedIn() && isValidId(tenancyId) &&
+        isValidTenancy(incoming()) &&
+        incoming().id == tenancyId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaffForProperty(incoming().propertyId) &&
+        exists(/databases/$(database)/documents/units/$(incoming().unitId));
+      allow update: if isSignedIn() && isValidId(tenancyId) &&
+        isValidTenancy(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().propertyId == existing().propertyId &&
+        incoming().unitId == existing().unitId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isStaffForProperty(existing().propertyId);
+      allow delete: if isAdmin() && isValidId(tenancyId);
+    }
+
+    match /rent_charges/{chargeId} {
+      allow get: if isSignedIn() && isValidId(chargeId) && (
+        isStaffForProperty(existing().propertyId) ||
+        request.auth.uid in existing().linkedUserIds
+      );
+      allow list: if isAdmin() ||
+        isManagerOfProperty(resource.data.propertyId) ||
+        (isSignedIn() && request.auth.uid in resource.data.linkedUserIds);
+      allow create: if isSignedIn() && isValidId(chargeId) &&
+        isValidRentCharge(incoming()) &&
+        incoming().id == chargeId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaffForProperty(incoming().propertyId);
+      allow update: if isSignedIn() && isValidId(chargeId) &&
+        isValidRentCharge(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().tenancyId == existing().tenancyId &&
+        incoming().propertyId == existing().propertyId &&
+        incoming().period == existing().period &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isStaffForProperty(existing().propertyId) ||
+          (
+            request.auth.uid in existing().linkedUserIds &&
+            incoming().allocatedAmount >= existing().allocatedAmount &&
+            incoming().allocatedAmount <= existing().amount &&
+            incoming().balance == existing().amount - incoming().allocatedAmount &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['allocatedAmount', 'balance', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(chargeId);
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (
+        isStaffForProperty(existing().propertyId) ||
+        request.auth.uid in existing().linkedUserIds
+      );
+      allow list: if isAdmin() ||
+        isManagerOfProperty(resource.data.propertyId) ||
+        (isSignedIn() && request.auth.uid in resource.data.linkedUserIds);
+      allow create: if isSignedIn() && isValidId(paymentId) &&
+        isValidPayment(incoming()) &&
+        incoming().id == paymentId &&
+        incoming().recordedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isStaffForProperty(incoming().propertyId) ||
+          (
+            request.auth.uid in incoming().linkedUserIds &&
+            incoming().method == 'mpesa' &&
+            incoming().status == 'pending' &&
+            incoming().allocatedAmount == 0 &&
+            incoming().unallocatedAmount == incoming().amount
+          )
+        );
+      allow update: if isSignedIn() && isValidId(paymentId) &&
+        isValidPayment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().tenancyId == existing().tenancyId &&
+        incoming().propertyId == existing().propertyId &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isStaffForProperty(existing().propertyId) ||
+          (
+            request.auth.uid in existing().linkedUserIds &&
+            existing().status == 'pending' &&
+            incoming().status in ['confirmed', 'failed', 'cancelled'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'mpesaReceiptNumber', 'allocatedAmount', 'unallocatedAmount', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /payment_allocations/{allocationId} {
+      allow get: if isSignedIn() && isValidId(allocationId) && (
+        isStaffForProperty(existing().propertyId) ||
+        request.auth.uid in existing().linkedUserIds
+      );
+      allow list: if isAdmin() ||
+        isManagerOfProperty(resource.data.propertyId) ||
+        (isSignedIn() && request.auth.uid in resource.data.linkedUserIds);
+      allow create: if isSignedIn() && isValidId(allocationId) &&
+        isValidPaymentAllocation(incoming()) &&
+        incoming().id == allocationId &&
+        incoming().createdAt == request.time &&
+        (
+          isStaffForProperty(incoming().propertyId) ||
+          request.auth.uid in incoming().linkedUserIds
+        );
+      allow update, delete: if false;
+    }
+
+    match /deposits/{depositId} {
+      allow get: if isSignedIn() && isValidId(depositId) && (
+        isStaffForProperty(existing().propertyId) ||
+        request.auth.uid in existing().linkedUserIds
+      );
+      allow list: if isAdmin() ||
+        isManagerOfProperty(resource.data.propertyId) ||
+        (isSignedIn() && request.auth.uid in resource.data.linkedUserIds);
+      allow create: if isSignedIn() && isValidId(depositId) &&
+        isValidDeposit(incoming()) &&
+        incoming().id == depositId &&
+        incoming().updatedAt == request.time &&
+        isStaffForProperty(incoming().propertyId);
+      allow update: if isSignedIn() && isValidId(depositId) &&
+        isValidDeposit(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().tenancyId == existing().tenancyId &&
+        incoming().propertyId == existing().propertyId &&
+        incoming().updatedAt == request.time &&
+        isStaffForProperty(existing().propertyId);
+      allow delete: if isAdmin() && isValidId(depositId);
+    }
+
+    match /deposit_transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (
+        isStaffForProperty(existing().propertyId) ||
+        request.auth.uid in existing().linkedUserIds
+      );
+      allow list: if isAdmin() ||
+        isManagerOfProperty(resource.data.propertyId) ||
+        (isSignedIn() && request.auth.uid in resource.data.linkedUserIds);
+      allow create: if isSignedIn() && isValidId(txId) &&
+        isValidDepositTransaction(incoming()) &&
+        incoming().id == txId &&
+        incoming().actorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isStaffForProperty(incoming().propertyId);
+      allow update: if isAdmin() && isValidId(txId) &&
+        isValidDepositTransaction(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().depositId == existing().depositId &&
+        incoming().tenancyId == existing().tenancyId &&
+        incoming().propertyId == existing().propertyId &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        existing().approvalStatus == 'pending_approval' &&
+        incoming().approvalStatus in ['approved', 'rejected'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'approvedBy']);
+      allow delete: if false;
+    }
+
+    match /maintenance_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        isStaffForProperty(existing().propertyId) ||
+        request.auth.uid in existing().linkedUserIds ||
+        existing().submittedByUid == request.auth.uid ||
+        existing().assignedToUid == request.auth.uid
+      );
+      allow list: if isAdmin() ||
+        isManagerOfProperty(resource.data.propertyId) ||
+        (isSignedIn() && request.auth.uid in resource.data.linkedUserIds) ||
+        (isSignedIn() && resource.data.submittedByUid == request.auth.uid) ||
+        (isSignedIn() && resource.data.assignedToUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(requestId) &&
+        isValidMaintenanceRequest(incoming()) &&
+        incoming().id == requestId &&
+        incoming().submittedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isStaffForProperty(incoming().propertyId) ||
+          (
+            request.auth.uid in incoming().linkedUserIds &&
+            incoming().status == 'submitted'
+          )
+        );
+      allow update: if isSignedIn() && isValidId(requestId) &&
+        isValidMaintenanceRequest(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().propertyId == existing().propertyId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isStaffForProperty(existing().propertyId) ||
+          (
+            existing().assignedToUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNotes', 'evidenceUrl', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    match /enquiries/{enquiryId} {
+      allow get: if isSignedIn() && isValidId(enquiryId) && isStaffForProperty(existing().propertyId);
+      allow list: if isAdmin() || isManagerOfProperty(resource.data.propertyId);
+      allow create: if isValidId(enquiryId) &&
+        isValidEnquiry(incoming()) &&
+        incoming().id == enquiryId &&
+        incoming().status == 'new' &&
+        incoming().responseNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(enquiryId) &&
+        isValidEnquiry(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().propertyId == existing().propertyId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isStaffForProperty(existing().propertyId);
+      allow delete: if isAdmin() && isValidId(enquiryId);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        isAdmin() ||
+        existing().recipientUid == request.auth.uid ||
+        isManagerOfProperty(existing().propertyId)
+      );
+      allow list: if isAdmin() ||
+        isManagerOfProperty(resource.data.propertyId) ||
+        (isSignedIn() && resource.data.recipientUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().id == notificationId &&
+        incoming().createdAt == request.time &&
+        (
+          isStaffForProperty(incoming().propertyId) ||
+          incoming().recipientUid == request.auth.uid
+        );
+      allow update: if isSignedIn() && isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (
+            existing().recipientUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+            incoming().status == 'read'
+          )
+        );
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        isAdmin() ||
+        isManagerOfProperty(existing().propertyId)
+      );
+      allow list: if isAdmin() || isManagerOfProperty(resource.data.propertyId);
+      allow create: if isSignedIn() && isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

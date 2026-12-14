@@ -1,0 +1,382 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated user account, RBAC role, account status, and assigned property IDs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["admin", "manager", "tenant", "maintenance"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "assignedPropertyIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "role", "status", "assignedPropertyIds", "createdAt", "updatedAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Configurable business operating policies, reminder schedules, and unit categories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "defaultRentDueDay": { "type": "number" },
+        "depositMonths": { "type": "number" },
+        "reminderDaysBefore": { "type": "number" },
+        "reminderDaysAfter": { "type": "array" },
+        "overpaymentPolicy": { "type": "string", "enum": ["retain_advance_credit", "manual_refund"] },
+        "requireAdminDepositApproval": { "type": "boolean" },
+        "unitCategories": { "type": "array" },
+        "retentionMonths": { "type": "number" },
+        "privacyContactEmail": { "type": "string", "maxLength": 160 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "defaultRentDueDay", "depositMonths", "reminderDaysBefore", "reminderDaysAfter", "overpaymentPolicy", "requireAdminDepositApproval", "unitCategories", "retentionMonths", "privacyContactEmail", "updatedBy", "updatedAt"]
+    },
+    "Property": {
+      "title": "Property",
+      "description": "Rental property record containing buildings and rental units.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 140 },
+        "propertyCode": { "type": "string", "maxLength": 32 },
+        "location": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 240 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "contactPhone": { "type": "string", "maxLength": 32 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "documentUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "propertyCode", "location", "address", "description", "status", "isPublished", "createdAt", "updatedAt"]
+    },
+    "Building": {
+      "title": "Building",
+      "description": "Optional building grouping within a property.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "buildingCode": { "type": "string", "maxLength": 32 },
+        "floors": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "name", "buildingCode", "floors", "createdAt"]
+    },
+    "Unit": {
+      "title": "Unit",
+      "description": "Individual rental unit belonging to a property and optional building.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "propertyName": { "type": "string", "maxLength": 140 },
+        "propertyLocation": { "type": "string", "maxLength": 160 },
+        "buildingId": { "type": "string", "maxLength": 128 },
+        "buildingName": { "type": "string", "maxLength": 120 },
+        "unitCode": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 64 },
+        "defaultRent": { "type": "number" },
+        "depositPolicyMonths": { "type": "number" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "occupancyStatus": { "type": "string", "enum": ["vacant", "occupied", "reserved", "maintenance"] },
+        "isPublished": { "type": "boolean" },
+        "activeTenancyId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "propertyName", "propertyLocation", "unitCode", "title", "category", "defaultRent", "depositPolicyMonths", "description", "occupancyStatus", "isPublished", "createdAt", "updatedAt"]
+    },
+    "PropertyManagerAssignment": {
+      "title": "PropertyManagerAssignment",
+      "description": "History of property manager assignments and reassignments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "propertyName": { "type": "string", "maxLength": 140 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "managerName": { "type": "string", "maxLength": 120 },
+        "managerEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["active", "ended"] },
+        "assignedBy": { "type": "string", "maxLength": 128 },
+        "assignedAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "propertyId", "propertyName", "userId", "managerName", "managerEmail", "status", "assignedBy", "assignedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Tenant profile with contact and identification details.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "identificationRef": { "type": "string", "maxLength": 64 },
+        "emergencyContact": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "fullName", "email", "phone", "identificationRef", "status", "createdAt", "updatedAt"]
+    },
+    "Tenancy": {
+      "title": "Tenancy",
+      "description": "Contractual rental arrangement linking one unit to one or more tenants under joint rent liability.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "propertyName": { "type": "string", "maxLength": 140 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "unitCode": { "type": "string", "maxLength": 32 },
+        "buildingName": { "type": "string", "maxLength": 120 },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "agreedRent": { "type": "number" },
+        "rentDueDay": { "type": "number" },
+        "depositAmount": { "type": "number" },
+        "balanceModel": { "type": "string", "enum": ["JOINT"] },
+        "status": { "type": "string", "enum": ["pending", "active", "ended", "terminated"] },
+        "tenantIds": { "type": "array" },
+        "linkedUserIds": { "type": "array" },
+        "tenantNames": { "type": "array" },
+        "termsNotes": { "type": "string", "maxLength": 2000 },
+        "agreementDocUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "propertyName", "unitId", "unitCode", "startDate", "agreedRent", "rentDueDay", "depositAmount", "balanceModel", "status", "tenantIds", "linkedUserIds", "tenantNames", "createdAt", "updatedAt"]
+    },
+    "RentCharge": {
+      "title": "RentCharge",
+      "description": "Monthly tenancy-level rent charge, unique per tenancy and period.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenancyId": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "period": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "amount": { "type": "number" },
+        "allocatedAmount": { "type": "number" },
+        "balance": { "type": "number" },
+        "status": { "type": "string", "enum": ["unpaid", "partial", "paid", "waived"] },
+        "linkedUserIds": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenancyId", "propertyId", "unitId", "period", "dueDate", "amount", "allocatedAmount", "balance", "status", "linkedUserIds", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "M-Pesa, cash, bank or reversal payment transaction.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenancyId": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "paidByName": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "allocatedAmount": { "type": "number" },
+        "unallocatedAmount": { "type": "number" },
+        "method": { "type": "string", "enum": ["mpesa", "cash", "bank", "reversal"] },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "failed", "cancelled", "reversed"] },
+        "reference": { "type": "string", "maxLength": 120 },
+        "checkoutRequestId": { "type": "string", "maxLength": 120 },
+        "mpesaReceiptNumber": { "type": "string", "maxLength": 64 },
+        "phoneNumber": { "type": "string", "maxLength": 32 },
+        "receiptNumber": { "type": "string", "maxLength": 64 },
+        "recordedBy": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 120 },
+        "reversalReason": { "type": "string", "maxLength": 500 },
+        "linkedUserIds": { "type": "array" },
+        "receivedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenancyId", "propertyId", "unitId", "paidByName", "amount", "allocatedAmount", "unallocatedAmount", "method", "status", "reference", "receiptNumber", "recordedBy", "recordedByName", "linkedUserIds", "receivedAt", "createdAt", "updatedAt"]
+    },
+    "PaymentAllocation": {
+      "title": "PaymentAllocation",
+      "description": "Maps confirmed payment funds to specific rent charges.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "rentChargeId": { "type": "string", "maxLength": 128 },
+        "tenancyId": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "allocatedAmount": { "type": "number" },
+        "linkedUserIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "paymentId", "rentChargeId", "tenancyId", "propertyId", "allocatedAmount", "linkedUserIds", "createdAt"]
+    },
+    "Deposit": {
+      "title": "Deposit",
+      "description": "Separate refundable security deposit ledger per tenancy.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tenancyId": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "requiredAmount": { "type": "number" },
+        "receivedAmount": { "type": "number" },
+        "deductedAmount": { "type": "number" },
+        "refundedAmount": { "type": "number" },
+        "refundableBalance": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "held", "partially_refunded", "refunded"] },
+        "linkedUserIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenancyId", "propertyId", "unitId", "requiredAmount", "receivedAmount", "deductedAmount", "refundedAmount", "refundableBalance", "status", "linkedUserIds", "updatedAt"]
+    },
+    "DepositTransaction": {
+      "title": "DepositTransaction",
+      "description": "Immutable deposit receipt, deduction, refund or adjustment entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "depositId": { "type": "string", "maxLength": 128 },
+        "tenancyId": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["receipt", "deduction", "refund", "adjustment"] },
+        "amount": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 500 },
+        "method": { "type": "string", "enum": ["mpesa", "bank", "cash", "internal"] },
+        "reference": { "type": "string", "maxLength": 120 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "approvalStatus": { "type": "string", "enum": ["approved", "pending_approval", "rejected"] },
+        "approvedBy": { "type": "string", "maxLength": 120 },
+        "linkedUserIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "depositId", "tenancyId", "propertyId", "type", "amount", "reason", "method", "reference", "actorId", "actorName", "linkedUserIds", "createdAt"]
+    },
+    "MaintenanceRequest": {
+      "title": "MaintenanceRequest",
+      "description": "Maintenance workflow ticket linked to property, unit, and tenancy.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "propertyName": { "type": "string", "maxLength": 140 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "unitCode": { "type": "string", "maxLength": 32 },
+        "tenancyId": { "type": "string", "maxLength": 128 },
+        "submittedByUid": { "type": "string", "maxLength": 128 },
+        "submittedByName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "status": { "type": "string", "enum": ["submitted", "assigned", "in_progress", "resolved", "closed"] },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "assignedToName": { "type": "string", "maxLength": 120 },
+        "resolutionNotes": { "type": "string", "maxLength": 1000 },
+        "evidenceUrl": { "type": "string", "maxLength": 500 },
+        "linkedUserIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "propertyName", "unitId", "unitCode", "submittedByUid", "submittedByName", "title", "description", "priority", "status", "linkedUserIds", "createdAt", "updatedAt"]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Public listing enquiry submitted by a prospective tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "propertyName": { "type": "string", "maxLength": 140 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "unitCode": { "type": "string", "maxLength": 32 },
+        "visitorName": { "type": "string", "maxLength": 120 },
+        "visitorContact": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["new", "contacted", "scheduled", "closed"] },
+        "responseNote": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "propertyId", "propertyName", "unitId", "unitCode", "visitorName", "visitorContact", "message", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Rent reminder and system notification history.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "tenancyId": { "type": "string", "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["in_app", "sms", "email"] },
+        "type": { "type": "string", "enum": ["rent_upcoming", "rent_due", "rent_overdue", "payment_confirmed", "maintenance_update"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["queued", "sent", "read", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientUid", "recipientName", "propertyId", "channel", "type", "title", "message", "status", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail of financial and administrative actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 32 },
+        "action": { "type": "string", "maxLength": 80 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "propertyId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorName", "actorRole", "action", "entityType", "entityId", "propertyId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/User" }, "description": "User accounts and RBAC roles." },
+    "/system_settings/{settingId}": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Global system operating policies." },
+    "/properties/{propertyId}": { "schema": { "$ref": "#/entities/Property" }, "description": "Rental properties." },
+    "/buildings/{buildingId}": { "schema": { "$ref": "#/entities/Building" }, "description": "Property buildings." },
+    "/units/{unitId}": { "schema": { "$ref": "#/entities/Unit" }, "description": "Rental units." },
+    "/property_managers/{assignmentId}": { "schema": { "$ref": "#/entities/PropertyManagerAssignment" }, "description": "Manager assignment history." },
+    "/tenants/{tenantId}": { "schema": { "$ref": "#/entities/Tenant" }, "description": "Tenant profiles." },
+    "/tenancies/{tenancyId}": { "schema": { "$ref": "#/entities/Tenancy" }, "description": "Tenancy agreements." },
+    "/rent_charges/{chargeId}": { "schema": { "$ref": "#/entities/RentCharge" }, "description": "Monthly rent obligations." },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" }, "description": "Rent payments." },
+    "/payment_allocations/{allocationId}": { "schema": { "$ref": "#/entities/PaymentAllocation" }, "description": "Payment allocations." },
+    "/deposits/{depositId}": { "schema": { "$ref": "#/entities/Deposit" }, "description": "Refundable security deposits." },
+    "/deposit_transactions/{txId}": { "schema": { "$ref": "#/entities/DepositTransaction" }, "description": "Deposit ledger entries." },
+    "/maintenance_requests/{requestId}": { "schema": { "$ref": "#/entities/MaintenanceRequest" }, "description": "Maintenance tickets." },
+    "/enquiries/{enquiryId}": { "schema": { "$ref": "#/entities/Enquiry" }, "description": "Public listing enquiries." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Reminders and notifications." },
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable audit logs." }
+  }
+}
